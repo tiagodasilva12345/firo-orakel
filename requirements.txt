@@ -1,2 +1,4 @@
 streamlink
-faster-whisper
+faster-whisper==1.2.1
+# av 16+ passt nicht zu faster-whisper 1.2.1 (metadata_errors-Fehler)
+av==15.1.0

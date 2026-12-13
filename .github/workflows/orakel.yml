@@ -54,11 +54,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: modelle
-          key: whisper-medium
+          key: whisper-medium-v2
 
       - name: Mithören und Tipps per Telegram schicken
         if: steps.live.outputs.live
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SCHON_GEMELDET: ${{ github.event_name == 'push' && '1' || '0' }}
         run: python -W ignore orakel.py --once --max-minutes 330
