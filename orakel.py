@@ -299,7 +299,14 @@ def main():
         deadline = time.time() + args.max_minutes * 60 if args.max_minutes else None
         # Wenn ein vorheriger Durchlauf wegen Zeitlimit endete, nicht nochmal "ist live" melden
         neu = os.environ.get("SCHON_GEMELDET") != "1"
-        return run_session(url, notify_start=neu, deadline=deadline)
+        try:
+            return run_session(url, notify_start=neu, deadline=deadline)
+        except Exception:
+            # Als GitHub-Annotation ausgeben, damit der Fehler ohne Login sichtbar ist
+            import traceback
+            tb = traceback.format_exc()
+            print("::error::" + tb.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+            raise
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     log(f"Warte darauf, dass {CFG['CHANNEL']} live geht …")
