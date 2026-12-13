@@ -1,0 +1,7 @@
+config.env
+.venv/
+daten/
+modelle/
+bot.log
+server_schluessel.pub
+__pycache__/

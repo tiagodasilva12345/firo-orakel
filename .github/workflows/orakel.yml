@@ -1,0 +1,54 @@
+name: Firo-Orakel
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # alle 5 Minuten nachsehen, ob Firo live ist
+  workflow_dispatch:         # von Hand starten (Actions -> Run workflow)
+
+# Immer nur ein Durchlauf gleichzeitig; ein laufender wird nicht abgebrochen
+concurrency:
+  group: orakel
+  cancel-in-progress: false
+
+jobs:
+  lauschen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Ist Firo live?
+        id: live
+        run: |
+          pip install -q streamlink
+          if streamlink --json "https://www.twitch.tv/firo_orakel" | grep -q '"streams"'; then
+            echo "live=1" >> "$GITHUB_OUTPUT"
+            echo "Firo ist live."
+          else
+            echo "Nicht live."
+          fi
+
+      - name: Installieren
+        if: steps.live.outputs.live
+        run: |
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
+          pip install -q -r requirements.txt
+
+      - name: Spracherkennung aus dem Cache
+        if: steps.live.outputs.live
+        uses: actions/cache@v4
+        with:
+          path: modelle
+          key: whisper-medium
+
+      - name: Mithören und Tipps per Telegram schicken
+        if: steps.live.outputs.live
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -W ignore orakel.py --once --max-minutes 330
