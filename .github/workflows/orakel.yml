@@ -1,8 +1,11 @@
 name: Firo-Orakel
 
+# Jeder Durchlauf wartet selbst ~5,5 Stunden und prüft alle 2 Minuten, ob Firo live ist.
+# Der Zeitplan sorgt nur dafür, dass direkt danach der nächste Durchlauf startet
+# (GitHub startet geplante Läufe oft erst mit 30–50 Min. Verspätung).
 on:
   schedule:
-    - cron: "*/5 * * * *"   # alle 5 Minuten nachsehen, ob Firo live ist
+    - cron: "*/5 * * * *"
   workflow_dispatch:         # von Hand starten (Actions -> Run workflow)
   push:                      # nach jeder Änderung einmal laufen (inkl. Telegram-Test)
     branches: [main]
@@ -25,41 +28,26 @@ jobs:
           cache: pip
 
       - name: Telegram-Test
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'schedule'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python -W ignore -c "import orakel; orakel.send('✅ <b>Dein Bot läuft jetzt auf GitHub!</b>\n\nAb jetzt wird alle 5 Minuten geprüft, ob Firo live ist – dein Mac kann aus bleiben.')"
-
-      - name: Ist Firo live?
-        id: live
-        run: |
-          pip install -q streamlink
-          if streamlink --json "https://www.twitch.tv/firo_orakel" | grep -q '"streams"'; then
-            echo "live=1" >> "$GITHUB_OUTPUT"
-            echo "Firo ist live."
-          else
-            echo "Nicht live."
-          fi
+          python -W ignore -c "import orakel; orakel.send('✅ <b>Dein Bot läuft auf GitHub!</b>\n\nEr prüft jetzt alle 2 Minuten, ob Firo live ist – dein Mac kann aus bleiben.', strict=True)"
 
       - name: Installieren
-        if: steps.live.outputs.live
         run: |
           which ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
           pip install -q -r requirements.txt
 
       - name: Spracherkennung aus dem Cache
-        if: steps.live.outputs.live
         uses: actions/cache@v4
         with:
           path: modelle
           key: whisper-medium-v2
 
-      - name: Mithören und Tipps per Telegram schicken
-        if: steps.live.outputs.live
+      - name: Auf Firo warten, mithören und Tipps per Telegram schicken
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SCHON_GEMELDET: ${{ github.event_name == 'push' && '1' || '0' }}
-        run: python -W ignore orakel.py --once --max-minutes 330
+        run: python -W ignore orakel.py --watch 335

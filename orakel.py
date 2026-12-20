@@ -28,6 +28,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -87,19 +88,38 @@ def telegram(method, **params):
         return json.loads(r.read().decode())
 
 
-def send(text):
+def gh_error(msg):
+    """Fehler auch als GitHub-Annotation ausgeben (ohne Login sichtbar)."""
+    log(msg)
+    if os.environ.get("GITHUB_ACTIONS"):
+        print("::error::" + msg.replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
+
+
+def send(text, strict=False):
     chat = CFG.get("TELEGRAM_CHAT_ID")
-    if not chat:
-        log("TELEGRAM_CHAT_ID fehlt – Nachricht nur im Log:\n" + text)
-        return
+    if not chat or not CFG.get("TELEGRAM_BOT_TOKEN"):
+        gh_error("TELEGRAM_BOT_TOKEN oder TELEGRAM_CHAT_ID fehlt – Nachricht nur im Log:\n" + text)
+        if strict:
+            raise SystemExit(1)
+        return False
+    fehler = ""
     for attempt in range(3):
         try:
             telegram("sendMessage", chat_id=chat, text=text, parse_mode="HTML",
                      disable_web_page_preview="true")
-            return
+            return True
+        except urllib.error.HTTPError as e:
+            fehler = f"HTTP {e.code}: {e.read().decode(errors='ignore')[:300]}"
+            if e.code in (400, 401, 403, 404):
+                break   # falscher Token / falsche Chat-ID – nochmal versuchen bringt nichts
         except Exception as e:  # Netzwerk weg o. Ä. – kurz warten, nochmal
-            log(f"Telegram-Fehler ({e}), neuer Versuch …")
-            time.sleep(5 * (attempt + 1))
+            fehler = str(e)
+        time.sleep(5 * (attempt + 1))
+    gh_error(f"Telegram-Nachricht konnte nicht gesendet werden ({fehler}). "
+             f"Token-Länge {len(CFG['TELEGRAM_BOT_TOKEN'])}, Chat-ID {chat[:3]}…")
+    if strict:
+        raise SystemExit(1)
+    return False
 
 
 def print_chat_id():
@@ -282,17 +302,31 @@ def main():
     ap.add_argument("--once", action="store_true",
                     help="einmal prüfen; wenn live, mithören bis Streamende (für GitHub Actions)")
     ap.add_argument("--max-minutes", type=float, help="mit --once: höchstens so lange laufen")
+    ap.add_argument("--watch", type=float, metavar="MINUTEN",
+                    help="so lange alle 2 Min. prüfen und bei Livestream mithören (für GitHub Actions)")
     args = ap.parse_args()
 
     if args.chat_id:
         return print_chat_id()
     if args.test_telegram:
-        send("✅ Testnachricht: Der Firo-Orakel-Bot funktioniert.")
+        send("✅ Testnachricht: Der Firo-Orakel-Bot funktioniert.", strict=True)
         return log("Testnachricht gesendet.")
     if args.url:
         return run_session(args.url, args.minutes, notify_start=False)
 
     url = f"https://www.twitch.tv/{CFG['CHANNEL']}"
+    if args.watch:
+        deadline = time.time() + args.watch * 60
+        erster_check = True
+        log(f"Warte bis zu {args.watch:.0f} Min. darauf, dass {CFG['CHANNEL']} live geht …")
+        while time.time() < deadline - 120:
+            if is_live():
+                # Schon beim ersten Check live -> wahrscheinlich hat ein vorheriger Durchlauf
+                # bereits "ist live" gemeldet; dann nicht nochmal melden.
+                run_session(url, notify_start=not erster_check, deadline=deadline)
+            erster_check = False
+            time.sleep(int(CFG["CHECK_INTERVAL"]))
+        return log("Laufzeit vorbei – der nächste Durchlauf übernimmt.")
     if args.once:
         if not is_live():
             return log("Nicht live.")
