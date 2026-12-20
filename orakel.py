@@ -59,8 +59,8 @@ def load_config():
     # Umgebungsvariablen (z. B. GitHub-Secrets) haben Vorrang vor config.env
     for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "CHANNEL", "CHECK_INTERVAL",
               "PREDICTION_PAUSE", "WHISPER_MODEL"):
-        if os.environ.get(k):
-            cfg[k] = os.environ[k]
+        if os.environ.get(k, "").strip():
+            cfg[k] = os.environ[k].strip()   # beim Einfügen mitgerutschte Leerzeichen/Zeilenumbrüche
     cfg.setdefault("CHANNEL", "firo_orakel")
     cfg.setdefault("CHECK_INTERVAL", "120")
     # So viele Sekunden ohne neuen Tipp -> Prediction gilt als fertig, Übersicht kommt
